@@ -1,0 +1,50 @@
+version: '3.8'
+
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.3-alpine
+    container_name: rpay-prod-clickhouse
+    restart: always
+    environment:
+      - CLICKHOUSE_DB=langfuse
+      - CLICKHOUSE_USER=clickhouse_rpay_user
+      - CLICKHOUSE_PASSWORD=clickhouse_secure_password_999
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    volumes:
+      - ch_prod_data:/var/lib/clickhouse
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8123/ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  langfuse:
+    image: langfuse/langfuse:2
+    container_name: rpay-prod-langfuse
+    restart: always
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      # DATABASE_URL points to External PostgreSQL (AWS RDS / On-Premise Enterprise Database)
+      - DATABASE_URL=postgresql://rpay_db_admin:RDS_secure_password_abc@rds-postgres-cluster.internal.rikkeipay:5432/langfuse_prod
+      # Clickhouse handles heavy tracing logs
+      - CLICKHOUSE_MIGRATION_URL=clickhouse://clickhouse_rpay_user:clickhouse_secure_password_999@clickhouse:9000/langfuse
+      - CLICKHOUSE_URL=http://clickhouse_rpay_user:clickhouse_secure_password_999@clickhouse:8123/langfuse
+      - NEXTAUTH_SECRET=enterprise_level_super_secret_for_langfuse_rpay
+      - SALT=enterprise_salt_for_langfuse_compliance_rpay
+      - NEXTAUTH_URL=https://langfuse.rikkeipay.internal
+      - TELEMETRY_ENABLED=false
+      - LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES=false
+
+volumes:
+  ch_prod_data:

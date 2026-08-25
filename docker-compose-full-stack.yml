@@ -1,0 +1,62 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: rpay-langfuse-postgres-full
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: prodpassword456
+      POSTGRES_DB: langfuse
+    volumes:
+      - pgdata_full:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.3-alpine
+    container_name: rpay-langfuse-clickhouse
+    restart: always
+    environment:
+      - CLICKHOUSE_DB=langfuse
+      - CLICKHOUSE_USER=ch_user
+      - CLICKHOUSE_PASSWORD=ch_password123
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    volumes:
+      - chdata_full:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8123/ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  langfuse:
+    image: langfuse/langfuse:2
+    container_name: rpay-langfuse-full
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=postgresql://postgres:prodpassword456@postgres:5432/langfuse
+      - CLICKHOUSE_MIGRATION_URL=clickhouse://ch_user:ch_password123@clickhouse:9000/langfuse
+      - CLICKHOUSE_URL=http://ch_user:ch_password123@clickhouse:8123/langfuse
+      - NEXTAUTH_SECRET=prod_nextauth_secret_rpay_full_stack_environment
+      - SALT=prod_salt_rpay_full_stack_environment
+      - NEXTAUTH_URL=http://localhost:3000
+      - TELEMETRY_ENABLED=false
+
+volumes:
+  pgdata_full:
+  chdata_full:
